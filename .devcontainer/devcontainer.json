@@ -1,0 +1,42 @@
+{
+  "name": "Clankers Melodic v2 (Automated)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "clankers",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/home/clankers/kibo_melodic_ws/catkin_ws,type=bind",
+  "workspaceFolder": "/home/clankers/catkin_ws",
+  "runArgs": [
+    "--ipc=host",
+    "--network=host",
+    "--gpus=all"
+  ],
+  "mounts": [
+    "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
+    "source=/opt/vscode-glibc,target=/opt/vscode-glibc,type=bind,consistency=cached"
+  ],
+  "containerEnv": {
+    "DISPLAY": "${localEnv:DISPLAY}",
+    "XDG_RUNTIME_DIR": "/tmp/runtime-clankers",
+    "QT_X11_NO_MITSHM": "1",
+    "TURTLEBOT3_MODEL": "waffle",
+    "NVIDIA_VISIBLE_DEVICES": "all",
+    "NVIDIA_DRIVER_CAPABILITIES": "all",
+    "__NV_PRIME_RENDER_OFFLOAD": "1",
+    "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+    "VSCODE_SERVER_CUSTOM_GLIBC_LINKER": "/opt/vscode-glibc/lib/ld-linux-x86-64.so.2",
+    "VSCODE_SERVER_CUSTOM_GLIBC_PATH": "/opt/vscode-glibc/lib",
+    "VSCODE_SERVER_PATCHELF_PATH": "/opt/vscode-glibc/patchelf"
+  },
+  "initializeCommand": "xhost +local: || true",
+  "postCreateCommand": "mkdir -p /home/clankers/kibo_melodic_ws/catkin_ws/src /tmp/runtime-clankers && ln -sfn /home/clankers/kibo_melodic_ws/catkin_ws /home/clankers/catkin_ws && (sudo chown -R clankers:clankers /vscode /home/clankers/.vscode-server 2>/dev/null || true)",
+  "postStartCommand": "bash -lc 'source /opt/ros/melodic/setup.bash && ([ -f /opt/ros_python3_ws/devel/setup.bash ] && source /opt/ros_python3_ws/devel/setup.bash || [ -f /opt/intball2_ws/Int-Ball2_platform_simulator/devel/setup.bash ] && source /opt/intball2_ws/Int-Ball2_platform_simulator/devel/setup.bash) && ([ -f /home/clankers/catkin_ws/devel/setup.bash ] && source /home/clankers/catkin_ws/devel/setup.bash || true) && cd /home/clankers/catkin_ws && catkin_make'",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cpptools",
+        "ms-python.python"
+      ]
+    }
+  }
+}
