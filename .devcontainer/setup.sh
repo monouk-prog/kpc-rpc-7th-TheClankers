@@ -194,17 +194,34 @@ update_devcontainer_config() {
     local glibc_arg="$2"  # "1", "0", or "keep"
 
     python3 - <<EOF
-import re
+import json
 
 path = "$DEVCONTAINER_JSON"
 with open(path, "r") as f:
-    text = f.read()
+    # Strip any legacy // comment lines so older files still parse cleanly
+    raw = "".join(l for l in f if not l.lstrip().startswith("//"))
 
-lines = text.splitlines(True)
+data = json.loads(raw)
 
-# Detect current state if keeping
-current_gpu = any(l.strip().startswith('"--gpus=all"') for l in lines)
-current_glibc = any(l.strip().startswith('"source=/opt/vscode-glibc') for l in lines)
+run_args = data.setdefault("runArgs", [])
+mounts = data.setdefault("mounts", [])
+env = data.setdefault("containerEnv", {})
+
+GLIBC_MOUNT = "source=/opt/vscode-glibc,target=/opt/vscode-glibc,type=bind,consistency=cached"
+GPU_ENV = {
+    "NVIDIA_VISIBLE_DEVICES": "all",
+    "NVIDIA_DRIVER_CAPABILITIES": "all",
+    "__NV_PRIME_RENDER_OFFLOAD": "1",
+    "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+}
+GLIBC_ENV = {
+    "VSCODE_SERVER_CUSTOM_GLIBC_LINKER": "/opt/vscode-glibc/lib/ld-linux-x86-64.so.2",
+    "VSCODE_SERVER_CUSTOM_GLIBC_PATH": "/opt/vscode-glibc/lib",
+    "VSCODE_SERVER_PATCHELF_PATH": "/opt/vscode-glibc/patchelf",
+}
+
+current_gpu = "--gpus=all" in run_args
+current_glibc = any(m.startswith("source=/opt/vscode-glibc") for m in mounts)
 
 gpu_arg = "$gpu_arg"
 glibc_arg = "$glibc_arg"
@@ -212,85 +229,37 @@ glibc_arg = "$glibc_arg"
 gpu_state = current_gpu if gpu_arg == "keep" else (gpu_arg == "1")
 glibc_state = current_glibc if glibc_arg == "keep" else (glibc_arg == "1")
 
-new_lines = []
+# 1. runArgs: --gpus=all
+if gpu_state:
+    if "--gpus=all" not in run_args:
+        run_args.append("--gpus=all")
+else:
+    data["runArgs"] = [a for a in run_args if a != "--gpus=all"]
 
-for line in lines:
-    stripped = line.strip()
+# 2. mounts: /opt/vscode-glibc
+if glibc_state:
+    if not any(m.startswith("source=/opt/vscode-glibc") for m in mounts):
+        mounts.append(GLIBC_MOUNT)
+else:
+    data["mounts"] = [m for m in mounts if not m.startswith("source=/opt/vscode-glibc")]
 
-    # 1. runArgs: --network=host
-    if stripped in ['"--network=host"', '"--network=host",']:
-        comma = "," if gpu_state else ""
-        new_lines.append(f'    "--network=host"{comma}\n')
-        continue
+# 3. containerEnv: GPU vars
+if gpu_state:
+    env.update(GPU_ENV)
+else:
+    for k in GPU_ENV:
+        env.pop(k, None)
 
-    # 2. runArgs: --gpus=all
-    if stripped in ['"--gpus=all"', '"--gpus=all",', '// "--gpus=all"', '// "--gpus=all",']:
-        if gpu_state:
-            new_lines.append('    "--gpus=all"\n')
-        else:
-            new_lines.append('    // "--gpus=all"\n')
-        continue
-
-    # 3. mounts: /tmp/.X11-unix
-    if stripped.startswith('"source=/tmp/.X11-unix'):
-        base = stripped.rstrip(',')
-        comma = "," if glibc_state else ""
-        new_lines.append(f'    {base}{comma}\n')
-        continue
-
-    # 4. mounts: /opt/vscode-glibc
-    if 'source=/opt/vscode-glibc' in stripped:
-        base = '"source=/opt/vscode-glibc,target=/opt/vscode-glibc,type=bind,consistency=cached"'
-        if glibc_state:
-            new_lines.append(f'    {base}\n')
-        else:
-            new_lines.append(f'    // {base}\n')
-        continue
-
-    # 5. containerEnv: ROS_PACKAGE_PATH
-    if stripped.startswith('"ROS_PACKAGE_PATH"'):
-        base = stripped.rstrip(',')
-        comma = "," if (gpu_state or glibc_state) else ""
-        new_lines.append(f'    {base}{comma}\n')
-        continue
-
-    # 6. containerEnv: GPU vars
-    if any(stripped.startswith(f'"{k}"') or stripped.startswith(f'// "{k}"') for k in ["NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES", "__NV_PRIME_RENDER_OFFLOAD"]):
-        k = stripped.lstrip('/ ').split(':')[0].strip('"')
-        val = "all" if "CAPABILITIES" in k or "DEVICES" in k else "1"
-        if gpu_state:
-            new_lines.append(f'    "{k}": "{val}",\n')
-        else:
-            new_lines.append(f'    // "{k}": "{val}",\n')
-        continue
-
-    if '__GLX_VENDOR_LIBRARY_NAME' in stripped:
-        comma = "," if glibc_state else ""
-        if gpu_state:
-            new_lines.append(f'    "__GLX_VENDOR_LIBRARY_NAME": "nvidia"{comma}\n')
-        else:
-            new_lines.append(f'    // "__GLX_VENDOR_LIBRARY_NAME": "nvidia"{comma}\n')
-        continue
-
-    # 7. containerEnv: GLIBC vars
-    if any(k in stripped for k in ["VSCODE_SERVER_CUSTOM_GLIBC_LINKER", "VSCODE_SERVER_CUSTOM_GLIBC_PATH", "VSCODE_SERVER_PATCHELF_PATH"]):
-        k = stripped.lstrip('/ ').split(':')[0].strip('"')
-        val = {
-            "VSCODE_SERVER_CUSTOM_GLIBC_LINKER": '"/opt/vscode-glibc/lib/ld-linux-x86-64.so.2"',
-            "VSCODE_SERVER_CUSTOM_GLIBC_PATH": '"/opt/vscode-glibc/lib"',
-            "VSCODE_SERVER_PATCHELF_PATH": '"/opt/vscode-glibc/patchelf"'
-        }[k]
-        comma = "," if k != "VSCODE_SERVER_PATCHELF_PATH" else ""
-        if glibc_state:
-            new_lines.append(f'    "{k}": {val}{comma}\n')
-        else:
-            new_lines.append(f'    // "{k}": {val}{comma}\n')
-        continue
-
-    new_lines.append(line)
+# 4. containerEnv: GLIBC vars
+if glibc_state:
+    env.update(GLIBC_ENV)
+else:
+    for k in GLIBC_ENV:
+        env.pop(k, None)
 
 with open(path, "w") as f:
-    f.write("".join(new_lines))
+    json.dump(data, f, indent=2)
+    f.write("\n")
 EOF
 }
 
