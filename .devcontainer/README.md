@@ -23,6 +23,7 @@ Or run non-interactively with auto-detection:
 ./.devcontainer/setup.sh --disable-gpu         # Force disable GPU (safe CPU Mesa rendering)
 ./.devcontainer/setup.sh --enable-glibc        # Stage and enable VS Code Server glibc compatibility
 ./.devcontainer/setup.sh --disable-glibc       # Disable VS Code Server glibc compatibility
+./.devcontainer/setup.sh --fix-perms           # Fix ownership on /vscode volume & ~/.vscode-server for UID 1000
 ./.devcontainer/setup.sh --protect-git         # Ignore local devcontainer.json changes in git (--assume-unchanged)
 ./.devcontainer/setup.sh --no-assume-unchanged # Re-enable git tracking on devcontainer.json (--unprotect-git)
 ```
@@ -78,7 +79,7 @@ The unified helper script [.devcontainer/setup.sh](setup.sh) manages staging, de
 ./.devcontainer/setup.sh --stage-glibc
 ```
 - Verifies that the host system has `glibc >= 2.28` (e.g., Ubuntu 22.04 has `glibc 2.35`).
-- Downloads and installs a statically-linked `patchelf` (version `0.18.0` or newer) at `/opt/vscode-glibc/patchelf`.
+- Downloads and installs a statically-linked `patchelf` (version `0.18.0` or newer) at `/opt/vscode-glibc/patchelf.bin`, and installs an ownership-fixing wrapper at `/opt/vscode-glibc/patchelf` that ensures target binaries in `/vscode` are writable before invoking `patchelf.bin`.
 - Copies required dynamic linker and shared libraries (`ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`, `libdl.so.2`, `libpthread.so.0`, `librt.so.1`, `libresolv.so.2`, `libstdc++.so.6`, `libgcc_s.so.1`) from the host into `/opt/vscode-glibc/lib` using `cp -L` (dereferencing symlinks so files are fully self-contained).
 - Sets `0755` permissions across `/opt/vscode-glibc`.
 
@@ -96,7 +97,7 @@ The unified helper script [.devcontainer/setup.sh](setup.sh) manages staging, de
   "VSCODE_SERVER_CUSTOM_GLIBC_PATH": "/opt/vscode-glibc/lib",
   "VSCODE_SERVER_PATCHELF_PATH": "/opt/vscode-glibc/patchelf"
   ```
-- Ensures Docker volume `vscode` and server directories (`~/.vscode-server`) are owned by `clankers` (`uid=1000`), preventing `patchelf: Permission denied` errors when patching `node`.
+- Ensures Docker volume `vscode` and server directories (`~/.vscode-server`) are owned by `clankers` (`uid=1000`), preventing `patchelf: Permission denied` errors when patching `node`. If permissions ever get out of sync, you can run `./.devcontainer/setup.sh --fix-perms` as a manual fallback.
 
 #### 3. Verify Container Isolation & Server Startup
 ```bash
@@ -117,7 +118,7 @@ If you want to disable the opt-in overrides and restore standard `devcontainer.j
 
 ---
 
-## 4. Fallback Option (Host Editing + Container Execution)
+## 5. Fallback Option (Host Editing + Container Execution)
 
 If running the in-container VS Code Server is not desired or encounters extension/binary incompatibilities:
 1. **Edit on the Host:** Open and edit project files directly on the Ubuntu 22.04 host using your preferred editor.

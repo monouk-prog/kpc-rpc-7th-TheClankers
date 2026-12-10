@@ -41,6 +41,12 @@ ENV TURTLEBOT3_MODEL=waffle
 # a Catkin setup file. The overlay setup files add the same paths explicitly.
 ENV ROS_PACKAGE_PATH=/opt/ros_python3_ws/src:/opt/intball2_ws/Int-Ball2_platform_simulator/src:/opt/ros/melodic/share
 
+# 3. Allow passwordless sudo for clankers so the /opt/vscode-glibc/patchelf wrapper
+# can fix ownership on root-owned files in /vscode during VS Code Server updates.
+RUN mkdir -p /etc/sudoers.d \
+    && echo 'clankers ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/clankers \
+    && chmod 0440 /etc/sudoers.d/clankers
+
 # Ensure clankers UID/GID remains 1000:1000
 USER clankers
 WORKDIR /home/clankers/catkin_ws
